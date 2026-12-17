@@ -448,15 +448,18 @@ html[data-pf-theme="dark"] .icon-moon { opacity: 1; transform: none; }
 .personal { position: relative; text-align: center; }
 .personal-title { line-height: 1.1; margin: 0 auto; max-width: 22ch; text-wrap: balance; }
 #pf-line-stage {
-  --bk: clamp(148px,15vw,200px);   /* one "book unit": every size below scales from it */
+  --bk: clamp(148px,15vw,200px);                 /* one polaroid width: every size below scales from it */
+  --env-w: min(calc(var(--bk) * 2.7), 92vw);
+  --env-h: calc(var(--env-w) / 1.42);            /* a standard envelope's proportions */
   position: relative; margin-top: clamp(44px,6vh,76px);
 }
 @media (max-width: 560px) { #pf-line-stage { --bk: min(100px,27vw); --fx: 0.55; } }
 #pf-env-rise {
-  position: relative; max-width: 900px; margin: 0 auto; min-height: calc(var(--bk) * 4.2);
+  position: relative; max-width: 900px; margin: 0 auto;
+  min-height: calc(var(--env-h) + var(--bk) * 2.2);   /* room above for the polaroids */
   display: flex; align-items: flex-end; justify-content: center; padding-bottom: clamp(16px,2.5vh,28px);
 }
-/* Entrance: the envelope drops in from just under the heading */
+/* Entrance: the whole envelope drops in from just under the heading */
 @media (prefers-reduced-motion: no-preference) {
   .js #pf-env-rise { opacity: 0; transform: translateY(calc(min(220px, 30vh) * -1)) scale(0.94); }
   .js #pf-env-rise.is-in {
@@ -465,11 +468,73 @@ html[data-pf-theme="dark"] .icon-moon { opacity: 1; transform: none; }
   }
 }
 
-.polaroid {
-  position: absolute; left: 50%; bottom: calc(var(--bk) * 0.65); width: var(--bk);
-  margin-left: calc(var(--bk) * -0.5); transform-origin: 50% 100%; touch-action: none;
-  opacity: 0; pointer-events: none;
+.envelope-col { position: relative; z-index: 8; display: flex; flex-direction: column; align-items: center; gap: clamp(12px,1.4vw,18px); }
+
+/* The back of a paper envelope: four flaps meeting at the seal.
+   Each flap is a full-size layer cut to a triangle with clip-path. The outer
+   .env-face carries the drop shadow, because clip-path would cut a shadow off. */
+.envelope { position: relative; width: var(--env-w); height: var(--env-h); }
+.env-inside {
+  position: absolute; inset: 0; z-index: 1; border-radius: 3px;
+  background: linear-gradient(180deg, #D9D0C8 0%, #E3DBD4 55%, #E8E1DB 100%);
+  box-shadow: 0 1px 2px rgba(60,40,30,.10), 0 10px 24px rgba(60,40,30,.12), 0 28px 60px rgba(60,40,30,.10);
 }
+.env-face { position: absolute; inset: 0; }
+.env-face > i { position: absolute; inset: 0; display: block; border-radius: 3px; }
+/* Paper grain */
+.env-face > i::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: var(--shader-grain); background-size: 140px; opacity: .12; mix-blend-mode: multiply;
+}
+
+/* Front pocket: left, right and bottom flaps, folded over the polaroids */
+.env-pocket { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+.env-side--l > i { clip-path: polygon(0 0, 52% 52%, 0 100%); background: linear-gradient(95deg, #E8E2DD, #EDE7E2); }
+.env-side--r > i { clip-path: polygon(100% 0, 48% 52%, 100% 100%); background: linear-gradient(265deg, #EDE7E2, #F1EBE7); }
+.env-bottom { filter: drop-shadow(0 -1px 0 rgba(255,255,255,.7)) drop-shadow(0 -2px 3px rgba(70,50,40,.12)); }
+.env-bottom > i { clip-path: polygon(0 100%, 50% 30%, 100% 100%); background: linear-gradient(0deg, #EDE7E2, #F2EDE9); }
+
+/* Top flap: hinged on the top edge. Its outside faces you when closed; once it
+   swings past upright you see its inside, and it drops behind the polaroids. */
+.env-flap {
+  position: absolute; left: 0; right: 0; top: 0; height: 57%; z-index: 9;
+  transform-origin: 50% 0; transform: perspective(1400px) rotateX(0deg); transform-style: preserve-3d;
+  transition: transform .65s var(--ease-in-out);
+}
+.envelope.is-open .env-flap { transform: perspective(1400px) rotateX(180deg); }
+.envelope.flap-behind .env-flap { z-index: 2; }
+.env-flap .env-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.env-flap-out { filter: drop-shadow(0 2px 2px rgba(70,50,40,.14)) drop-shadow(0 6px 10px rgba(70,50,40,.07)); }
+.env-flap-out > i { clip-path: polygon(0 0, 100% 0, 50% 100%); border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #F5F1ED, #EEE8E3); }
+.env-flap-in { transform: rotateY(180deg); }
+.env-flap-in > i { clip-path: polygon(0 0, 100% 0, 50% 100%); border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #DDD5CE, #E6DED8); }
+
+/* Polaroids. Two layers so they travel on a curve: the outer one rises out of
+   the envelope, then the inner one drifts sideways and tilts into the fan. */
+.polaroid {
+  position: absolute; left: 50%; bottom: calc(var(--env-h) * 0.08); z-index: 3;
+  width: var(--bk); margin-left: calc(var(--bk) * -0.5);
+  touch-action: none; pointer-events: none;
+  transform: translate(var(--dx, 0px), var(--dy, 0px));
+  transition: transform .95s var(--ease-out) var(--rise-delay, 0ms);
+}
+.polaroid-drift {
+  transform-origin: 50% 100%;
+  transform: rotate(var(--tuck-r, 0deg)) scale(0.94);
+  transition: transform 1s var(--ease-out) var(--drift-delay, 0ms);
+}
+/* Where each one lands, measured from where it was tucked */
+.polaroid[data-card="watercolor"] { --rise: calc(var(--env-h) * -0.86); --x: calc(var(--bk) * var(--fx, 1) * -1.85); --r: -14deg; --tuck-r: -4deg; }
+.polaroid[data-card="comics"]     { --rise: calc(var(--env-h) * -0.92 - var(--bk) * 0.32); --x: calc(var(--bk) * var(--fx, 1) * -0.95); --r: -6deg; --tuck-r: 2deg; z-index: 4; }
+.polaroid[data-card="moldova"]    { --rise: calc(var(--env-h) * -0.92 - var(--bk) * 0.5); --x: 0px; --r: 1.5deg; --tuck-r: -1deg; z-index: 5; }
+.polaroid[data-card="coffee"]     { --rise: calc(var(--env-h) * -0.92 - var(--bk) * 0.32); --x: calc(var(--bk) * var(--fx, 1) * 0.95); --r: 7deg; --tuck-r: 3deg; z-index: 4; }
+.polaroid[data-card="bay"]        { --rise: calc(var(--env-h) * -0.86); --x: calc(var(--bk) * var(--fx, 1) * 1.85); --r: 15deg; --tuck-r: -2deg; }
+.envelope.is-out .polaroid { transform: translate(var(--dx, 0px), calc(var(--dy, 0px) + var(--rise))); }
+.envelope.is-out .polaroid-drift { transform: translateX(var(--x)) rotate(var(--r)); }
+.envelope.is-open-done .polaroid { pointer-events: auto; cursor: grab; }
+.polaroid.is-moved { z-index: 11; }
+.polaroid.is-held { z-index: 12; cursor: grabbing; transition: none; }
+
 .polaroid figure {
   margin: 0; background: var(--paper); border: 1px solid color-mix(in oklch, var(--espresso) 10%, transparent);
   border-radius: 3px; padding: 8px 8px 0; box-shadow: var(--shadow-2);
@@ -485,52 +550,21 @@ html[data-pf-theme="dark"] .icon-moon { opacity: 1; transform: none; }
   min-height: 3.6em; padding: 2px 4px 6px; text-wrap: pretty;
 }
 
-.envelope-col { position: relative; z-index: 8; display: flex; flex-direction: column; align-items: center; gap: clamp(8px,1vw,14px); }
-.envelope { position: relative; width: min(calc(var(--bk) * 2.4), 92vw); aspect-ratio: 1.6; perspective: 1600px; }
-.env-back {
-  position: absolute; inset: 0; border-radius: 8px;
-  background: linear-gradient(176deg, oklch(0.905 0.032 85), oklch(0.85 0.04 80));
-  box-shadow: 0 2px 8px oklch(0.30 0.04 55 / 0.18), 0 14px 34px oklch(0.30 0.04 55 / 0.14), inset 0 1px 0 oklch(0.95 0.02 86 / 0.6);
-}
-.env-pocket {
-  position: absolute; inset: 0; border-radius: 8px; overflow: hidden; z-index: 6;
-  clip-path: polygon(0 30%, 50% 72%, 100% 30%, 100% 100%, 0 100%);
-  background: linear-gradient(176deg, oklch(0.885 0.036 82), oklch(0.835 0.044 79));
-  box-shadow: inset 0 1px 0 oklch(0.95 0.02 86 / 0.5), inset 0 0 0 1px oklch(0.45 0.05 58 / 0.08);
-}
-.env-flap {
-  position: absolute; left: 0; right: 0; top: 0; height: 74%; z-index: 9;
-  transform-origin: 50% 0; transform-style: preserve-3d;
-  transition: transform .72s var(--ease-out);
-}
-.envelope.is-open .env-flap { transform: rotateX(179deg); }
-.envelope.is-settled .env-flap { z-index: 1; }
-.env-flap-paper {
-  position: absolute; inset: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); border-radius: 8px 8px 0 0;
-  background: linear-gradient(176deg, oklch(0.875 0.038 81), oklch(0.82 0.046 78));
-  box-shadow: 0 3px 9px oklch(0.30 0.05 55 / 0.14);
-}
-.flourish {
-  position: absolute; width: clamp(26px,3.4vw,42px); height: clamp(26px,3.4vw,42px);
-  opacity: 0.4; color: oklch(0.46 0.05 58); pointer-events: none;
-}
-.flourish--bl { left: 8px; bottom: 8px; transform: scaleY(-1); }
-.flourish--br { right: 8px; bottom: 8px; transform: scale(-1,-1); }
-.flourish--tl { left: 8px; top: 8px; backface-visibility: hidden; }
-.flourish--tr { right: 8px; top: 8px; transform: scaleX(-1); backface-visibility: hidden; }
+/* Wax seal, sitting where the four flaps meet */
 .env-seal {
-  position: absolute; left: 50%; top: 66%; z-index: 10;
-  width: calc(var(--bk) * 0.78); height: calc(var(--bk) * 0.78);
-  margin-left: calc(var(--bk) * -0.39); margin-top: calc(var(--bk) * -0.39);
+  position: absolute; left: 50%; top: 53%; z-index: 10;
+  width: calc(var(--env-w) * 0.17); aspect-ratio: 1; translate: -50% -50%;
   padding: 0; border: none; background: transparent; cursor: grab;
   touch-action: none; -webkit-tap-highlight-color: transparent;
-  transition: transform .55s cubic-bezier(0.34,1.56,0.64,1), opacity .45s ease;
+  transition: transform .5s var(--ease-out), opacity .3s ease, scale .16s var(--ease-out);
 }
-.env-seal:hover { filter: brightness(1.05); }
-.env-seal.is-dragging { cursor: grabbing; transition: none; }
+.env-seal:hover { scale: 1.04; }
+.env-seal:active { scale: 0.97; }
+.env-seal.is-dragging { cursor: grabbing; transition: scale .16s var(--ease-out); }
+.env-seal.is-broken { transform: translateY(-14%) scale(1.12); opacity: 0; pointer-events: none; }
 .env-seal img {
   width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none;
-  filter: drop-shadow(0 4px 7px oklch(0.25 0.08 35 / 0.45));
+  filter: drop-shadow(0 2px 2px rgba(70,30,30,.28)) drop-shadow(0 6px 10px rgba(70,30,30,.16));
 }
 .env-caption {
   position: relative; z-index: 8; border: none; background: transparent; cursor: pointer; padding: 4px 8px;
@@ -538,6 +572,10 @@ html[data-pf-theme="dark"] .icon-moon { opacity: 1; transform: none; }
   white-space: nowrap; transition: color .2s ease;
 }
 .env-caption:hover { color: var(--aperol); }
+
+@media (prefers-reduced-motion: reduce) {
+  .env-flap, .polaroid, .polaroid-drift, .env-seal { transition: none !important; }
+}
 
 /* ---- contact ---------------------------------------------------------- */
 #pf-contact {
