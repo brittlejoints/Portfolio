@@ -322,148 +322,151 @@
   }
 
   /* ---------------------------------------------------------------- 8 ---
-     Envelope. Pull the wax seal down (or click it, or press the caption)
-     and the flap opens; five polaroids fan out and can be dragged around.
-     All positions are written as inline transforms on each card. */
+     Envelope. Pull the wax seal down (or click it, or press the caption).
+     Opening runs in four beats:
+       1. the seal lifts off,
+       2. the top flap swings open on its hinge,
+       3. the polaroids float up out of the envelope, middle one first,
+       4. they drift apart into a fan, and you can drag them anywhere.
+     Closing plays it backwards. The CSS holds every position; this code only
+     adds classes in order and sets each card's delays. */
   function setupEnvelope() {
-    const stage = $('#pf-line-stage');
     const rise = $('#pf-env-rise');
     const envelope = $('.envelope');
     const seal = $('.env-seal');
     const caption = $('.env-caption');
     const status = $('#pf-env-status');
-    if (!stage || !envelope || !seal) return;
+    if (!envelope || !seal || !caption) return;
 
-    const ORDER = ['watercolor', 'comics', 'moldova', 'coffee', 'bay'];
-    const cards = ORDER.map((k) => $('.polaroid[data-card="' + k + '"]', stage));
-    // Where each card lands in the fan, in "book units" (--bk) from the envelope
-    const FAN = {
-      watercolor: 'translate(calc(var(--bk) * var(--fx, 1) * -1.75), calc(var(--bk) * -0.95)) rotate(-15deg)',
-      comics:     'translate(calc(var(--bk) * var(--fx, 1) * -0.9), calc(var(--bk) * -1.85)) rotate(-7deg)',
-      moldova:    'translate(calc(var(--bk) * 0), calc(var(--bk) * -2.1)) rotate(1deg)',
-      coffee:     'translate(calc(var(--bk) * var(--fx, 1) * 0.9), calc(var(--bk) * -1.85)) rotate(9deg)',
-      bay:        'translate(calc(var(--bk) * var(--fx, 1) * 1.75), calc(var(--bk) * -0.95)) rotate(17deg)',
-    };
-    const BASE_Z = [2, 3, 4, 3, 2];
+    const cards = $$('.polaroid', envelope);
+    // Order the cards leave in: from the middle outward
+    const OUT_ORDER = ['moldova', 'comics', 'coffee', 'watercolor', 'bay'];
     const STATUS = 'Envelope opened. Photos: Watercolours on weekends; Ten years in comics before pixels; Born in Moldova; Iced americanos, always; Lives in the Bay Area.';
+    // Timings in ms (all zero for reduced motion)
+    const m = reducedMotion ? 0 : 1;
+    const SEAL = 240 * m, FLAP = 650 * m, STAGGER = 80 * m, RISE = 950 * m, DRIFT_AFTER = 220 * m;
 
-    const state = { open: false, hover: false, broken: false, pull: 0, drag: {}, held: null };
-    let sealDrag = null, sealMoved = false, cardDrag = null, flapTimer, settleTimer;
+    let phase = 'closed';           // closed → opening → open → closing → closed
+    let timers = [];
+    const later = (ms, fn) => { timers.push(setTimeout(fn, ms)); };
 
-    const render = () => {
-      const { open, hover, broken, pull } = state;
-      envelope.classList.toggle('is-open', open);
-      // Seal: follows the pull, then pops off once broken
-      seal.style.transform = broken
-        ? 'translate(calc(var(--bk) * 0.55), calc(var(--bk) * 1.05)) rotate(38deg) scale(0.66)'
-        : 'translateY(' + pull + 'px) rotate(' + (pull * 0.45) + 'deg)';
-      seal.style.opacity = broken ? '0' : '1';
-      seal.classList.toggle('is-dragging', !!sealDrag);
-      caption.textContent = open ? 'tap to re-seal' : 'pull the seal ↓';
-      caption.setAttribute('aria-label', open ? 'Tap to re-seal the envelope' : 'Pull the seal to open the envelope');
-      caption.setAttribute('aria-expanded', String(open));
-      status.textContent = open ? STATUS : '';
-
-      ORDER.forEach((k, i) => {
-        const el = cards[i];
-        const step = open ? i : ORDER.length - 1 - i;           // deal out left→right, gather right→left
-        const delay = (open ? step * 55 : step * 35) + 'ms';
-        const p = open ? state.drag[k] : null;
-        let transform = open
-          ? (p ? 'translate(' + p.x + 'px, ' + p.y + 'px) ' + FAN[k] : FAN[k])
-          : 'translate(0px, 0px) rotate(' + ((i - (ORDER.length - 1) / 2) * 2.5) + 'deg) scale(0.82)';
-        let opacity = open ? 1 : 0;
-        let transition = 'transform .5s var(--ease-out) ' + delay + ', opacity .35s ease ' + delay;
-        // Hovering the closed envelope lets the middle photo peek out
-        if (!open && hover && k === 'moldova') {
-          opacity = 0.8;
-          transform = 'translate(0px, calc(var(--bk) * -0.3)) rotate(-3deg) scale(0.88)';
-          transition = 'transform .4s var(--ease-out), opacity .3s ease';
+    const setDelays = (opening) => {
+      cards.forEach((card) => {
+        const i = OUT_ORDER.indexOf(card.dataset.card);
+        if (opening) {
+          // rise first, then drift sideways: the path curves like something floating
+          card.style.setProperty('--rise-delay', (i * STAGGER) + 'ms');
+          card.style.setProperty('--drift-delay', (i * STAGGER + DRIFT_AFTER) + 'ms');
+        } else {
+          // gather in first, then sink, outer cards first
+          const j = OUT_ORDER.length - 1 - i;
+          card.style.setProperty('--drift-delay', (j * STAGGER * 0.6) + 'ms');
+          card.style.setProperty('--rise-delay', (j * STAGGER * 0.6 + DRIFT_AFTER) + 'ms');
         }
-        if (state.held === k) transition = 'none';
-        el.style.transform = transform;
-        el.style.opacity = opacity;
-        el.style.transition = reducedMotion ? 'none' : transition;
-        el.style.zIndex = state.held === k ? 12 : p ? 10 : open ? BASE_Z[i] + 2 : BASE_Z[i];
-        el.style.pointerEvents = open ? 'auto' : 'none';
-        el.style.cursor = open ? (state.held === k ? 'grabbing' : 'grab') : 'default';
-        el.setAttribute('aria-hidden', String(!open));
       });
     };
 
-    const breakSeal = () => {
-      if (state.open || state.broken) return;
-      state.broken = true; state.pull = 0; render();
-      clearTimeout(flapTimer); clearTimeout(settleTimer);
-      flapTimer = setTimeout(() => {
-        state.open = true; state.drag = {}; render();
-        // Once the flap has swung over, drop it behind the photos
-        settleTimer = setTimeout(() => envelope.classList.add('is-settled'), 720);
-      }, reducedMotion ? 0 : 260);
+    const setCaption = (open) => {
+      caption.textContent = open ? 'tap to re-seal' : 'pull the seal ↓';
+      caption.setAttribute('aria-label', open ? 'Re-seal the envelope' : 'Pull the seal to open the envelope');
+      caption.setAttribute('aria-expanded', String(open));
     };
-    const reseal = () => {
-      clearTimeout(flapTimer); clearTimeout(settleTimer);
-      Object.assign(state, { open: false, broken: false, pull: 0, drag: {}, held: null });
-      envelope.classList.remove('is-settled');
-      render();
-    };
-    const toggle = () => (state.open ? reseal() : breakSeal());
 
-    // Seal: drag it down past 50px to break it
+    function open() {
+      if (phase !== 'closed') return;
+      phase = 'opening';
+      seal.classList.add('is-broken');
+      seal.style.transform = '';
+      setCaption(true);
+      setDelays(true);
+      later(SEAL, () => envelope.classList.add('is-open'));                        // flap starts to swing
+      later(SEAL + FLAP / 2, () => envelope.classList.add('flap-behind'));          // past upright: tuck it behind the cards
+      later(SEAL + FLAP * 0.75, () => envelope.classList.add('is-out'));            // cards float out
+      const done = SEAL + FLAP * 0.75 + (OUT_ORDER.length - 1) * STAGGER + DRIFT_AFTER + RISE;
+      later(done, () => {
+        phase = 'open';
+        envelope.classList.add('is-open-done');
+        cards.forEach((c) => c.setAttribute('aria-hidden', 'false'));
+        status.textContent = STATUS;
+      });
+    }
+
+    function close() {
+      if (phase !== 'open') return;
+      phase = 'closing';
+      timers.forEach(clearTimeout); timers = [];
+      envelope.classList.remove('is-open-done');
+      status.textContent = '';
+      setCaption(false);
+      setDelays(false);
+      cards.forEach((c) => {
+        c.style.setProperty('--dx', '0px'); c.style.setProperty('--dy', '0px');
+        c.classList.remove('is-moved');
+        c.setAttribute('aria-hidden', 'true');
+      });
+      envelope.classList.remove('is-out');                                          // cards gather and sink
+      const sunk = (OUT_ORDER.length - 1) * STAGGER * 0.6 + DRIFT_AFTER + RISE * 0.7;
+      later(sunk, () => envelope.classList.remove('is-open'));                      // flap swings shut
+      later(sunk + FLAP / 2, () => envelope.classList.remove('flap-behind'));       // past upright: back over the pocket
+      later(sunk + FLAP, () => { seal.classList.remove('is-broken'); phase = 'closed'; });
+    }
+
+    caption.addEventListener('click', () => (phase === 'open' ? close() : open()));
+
+    // Seal: drag it down past 50px to break it, or just click it
+    let sealDrag = null, sealMoved = false;
     seal.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || state.open || state.broken) return;
+      if (e.button !== 0 || phase !== 'closed') return;
       e.preventDefault();
-      sealDrag = { y: e.clientY }; sealMoved = false;
+      sealDrag = { y: e.clientY, pull: 0 }; sealMoved = false;
       seal.setPointerCapture(e.pointerId);
-      render();
+      seal.classList.add('is-dragging');
     });
     seal.addEventListener('pointermove', (e) => {
       if (!sealDrag) return;
       const dy = e.clientY - sealDrag.y;
       if (Math.abs(dy) > 3) sealMoved = true;
-      state.pull = clamp(dy, 0, 130);
-      render();
+      sealDrag.pull = clamp(dy, 0, 130);
+      seal.style.transform = 'translateY(' + sealDrag.pull + 'px) rotate(' + (sealDrag.pull * 0.45) + 'deg)';
     });
     const sealUp = () => {
       if (!sealDrag) return;
+      const pulled = sealDrag.pull;
       sealDrag = null;
-      if (state.pull > 50) breakSeal(); else { state.pull = 0; render(); }
+      seal.classList.remove('is-dragging');
+      if (pulled > 50) open(); else seal.style.transform = '';                     // springs back if not pulled far enough
       setTimeout(() => { sealMoved = false; }, 60);
     };
     seal.addEventListener('pointerup', sealUp);
     seal.addEventListener('pointercancel', sealUp);
-    seal.addEventListener('click', () => { if (!sealMoved && !state.open) breakSeal(); });
-    caption.addEventListener('click', toggle);
+    seal.addEventListener('click', () => { if (!sealMoved) open(); });
 
-    envelope.addEventListener('pointerenter', () => { state.hover = true; render(); });
-    envelope.addEventListener('pointerleave', () => { state.hover = false; render(); });
-
-    // Polaroids: drag anywhere once the envelope is open
-    cards.forEach((el, i) => {
-      const k = ORDER[i];
-      el.addEventListener('pointerdown', (e) => {
-        if (!state.open || e.button !== 0) return;
+    // Polaroids: drag anywhere once they're out
+    cards.forEach((card) => {
+      let drag = null;
+      card.addEventListener('pointerdown', (e) => {
+        if (phase !== 'open' || e.button !== 0) return;
         e.preventDefault();
-        const start = state.drag[k] || { x: 0, y: 0 };
-        cardDrag = { k, sx: e.clientX, sy: e.clientY, ox: start.x, oy: start.y };
-        state.held = k;
-        el.setPointerCapture(e.pointerId);
-        render();
+        drag = {
+          sx: e.clientX, sy: e.clientY,
+          ox: parseFloat(card.style.getPropertyValue('--dx')) || 0,
+          oy: parseFloat(card.style.getPropertyValue('--dy')) || 0,
+        };
+        card.setPointerCapture(e.pointerId);
+        card.classList.add('is-held', 'is-moved');
       });
-      el.addEventListener('pointermove', (e) => {
-        if (!cardDrag || cardDrag.k !== k) return;
-        state.drag[k] = { x: Math.round(cardDrag.ox + e.clientX - cardDrag.sx), y: Math.round(cardDrag.oy + e.clientY - cardDrag.sy) };
-        render();
+      card.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        card.style.setProperty('--dx', Math.round(drag.ox + e.clientX - drag.sx) + 'px');
+        card.style.setProperty('--dy', Math.round(drag.oy + e.clientY - drag.sy) + 'px');
       });
-      const up = () => { if (cardDrag && cardDrag.k === k) { cardDrag = null; state.held = null; render(); } };
-      el.addEventListener('pointerup', up);
-      el.addEventListener('pointercancel', up);
+      const up = () => { drag = null; card.classList.remove('is-held'); };
+      card.addEventListener('pointerup', up);
+      card.addEventListener('pointercancel', up);
     });
 
-    render();
-
     // Entrance: the whole envelope drops in once it is 80% up the screen
-    if (rise && !reducedMotion && 'IntersectionObserver' in window) {
+    if (rise && !reducedMotion) {
       const check = () => {
         const top = rise.getBoundingClientRect().top;
         const vh = window.innerHeight;
